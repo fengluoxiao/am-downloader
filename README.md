@@ -86,6 +86,8 @@ npm run build:downloader
 
 The script tests the HTTP client, Temari decryption golden vectors, delayed/repeated key rotation, incomplete media rejection, staged output and TTML lyrics conversion before building. The lyrics patch tolerates missing optional translation metadata and returns errors for incomplete TTML so a lyrics failure does not abort the audio download. `AM_GO` can specify a Go executable; standard Go settings such as `GOPROXY` are respected. The source revision and binary SHA-256 hashes are recorded in `build-res/repo/downloader-version.json`.
 
+`lrc-format: ttml` preserves the service's original TTML, including original-language text, timestamps and any translation/transliteration metadata. With `lrc-format: lrc`, Japanese/Korean originals remain the primary lyric lines; available romanization and translation are additional lines at the same timestamps. Romanization never replaces the original. This applies to both line and word timing. Previously downloaded files are not retagged automatically.
+
 Set `AM_TEST_MP4BOX` to the MP4Box executable to also run remux and metadata integration tests, including `iso5` input, Dolby/JOC configuration and compressed sample preservation, cover art, lyrics, and concurrent tagging.
 
 Set `AM_TEST_FFMPEG` to a FFmpeg executable to run real ALAC and E-AC-3 full-decode tests, including corruption near the end of a song and truncated but otherwise decodable audio.

@@ -37,6 +37,37 @@ module.exports = function patchLyrics(source) {
   const unsafeChild = /} else {\n([\t ]+)textTmp = append\(textTmp, span\.\(\*etree\.Element\)\.Text\(\)\)/g;
   if ((code.match(unsafeChild) || []).length !== 2) throw new Error('Upstream lyric text iteration changed');
   code = code.replace(unsafeChild, '} else if element, ok := span.(*etree.Element); ok {\n$1textTmp = append(textTmp, element.Text())');
+  // Transliteration is an extra lyric line, never a replacement for the sung
+  // Japanese/Korean text. Keep the original first at the same timestamp.
+  replace(`\t\t\tif len(transText) > 0 {
+\t\t\t\tlrcLines = append(lrcLines, fmt.Sprintf("[%02d:%02d.%02d]%s", m, s, ms, transText))
+\t\t\t}
+\t\t\tif len(translitText) > 0 && containsCJK(text) {
+\t\t\t\tlrcLines = append(lrcLines, fmt.Sprintf("[%02d:%02d.%02d]%s", m, s, ms, translitText))
+\t\t\t} else {
+\t\t\t\tlrcLines = append(lrcLines, fmt.Sprintf("[%02d:%02d.%02d]%s", m, s, ms, text))
+\t\t\t}`, `
+            lrcLines = append(lrcLines, fmt.Sprintf("[%02d:%02d.%02d]%s", m, s, ms, text))
+            if len(translitText) > 0 && containsCJK(text) {
+                lrcLines = append(lrcLines, fmt.Sprintf("[%02d:%02d.%02d]%s", m, s, ms, translitText))
+            }
+            if len(transText) > 0 {
+                lrcLines = append(lrcLines, fmt.Sprintf("[%02d:%02d.%02d]%s", m, s, ms, transText))
+            }`);
+  replace(`\t\t\tif len(transLine) > 0 {
+\t\t\t\tlrcLines = append(lrcLines, transLine)
+\t\t\t}
+\t\t\tif len(translitLine) > 0 && containsCJK(strings.Join(lrcSyllables, "")) {
+\t\t\t\tlrcLines = append(lrcLines, translitLine)
+\t\t\t} else {
+\t\t\t\tlrcLines = append(lrcLines, strings.Join(lrcSyllables, "")+endTime)
+\t\t\t}`, `
+            lrcLines = append(lrcLines, strings.Join(lrcSyllables, "")+endTime)
+            if len(translitLine) > 0 && containsCJK(strings.Join(lrcSyllables, "")) {
+                lrcLines = append(lrcLines, translitLine)
+            }
+            if len(transLine) > 0 { lrcLines = append(lrcLines, transLine) }`);
+  replace('// Use for detect if lyrics have CJK, will be replaced by transliteration if exist.', '// Detect CJK lyrics so optional transliteration can be included beside the original.');
   return code + `
 // Optional Apple translation/transliteration entries are linked by itunes:key.
 func linkedLyricText(container, line *etree.Element) *etree.Element {

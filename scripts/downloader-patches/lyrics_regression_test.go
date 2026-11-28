@@ -66,18 +66,56 @@ func TestMalformedLyricsReturnErrors(t *testing.T) {
 
 func TestLinkedLyricsArePreserved(t *testing.T) {
 	line := `<tt xmlns:itunes="urn:test"><head><metadata><iTunesMetadata><transliterations><transliteration><text for="a">romaji</text></transliteration></transliterations><translations><translation><text for="a" text="translation"/></translation></translations></iTunesMetadata></metadata></head><body><div><p begin="00:01.000" itunes:key="a">歌詞</p></div></body></tt>`
-	if got, err := TtmlToLrc(line); err != nil || got != "[00:01.00]translation\n[00:01.00]romaji" {
+	if got, err := TtmlToLrc(line); err != nil || got != "[00:01.00]歌詞\n[00:01.00]romaji\n[00:01.00]translation" {
 		t.Fatalf("line: %q, %v", got, err)
 	}
 	word := strings.ReplaceAll(line, `<tt xmlns:itunes="urn:test">`, `<tt xmlns:itunes="urn:test" itunes:timing="Word">`)
 	word = strings.ReplaceAll(word, `>romaji</text>`, `><span begin="00:01.000">romaji</span></text>`)
 	word = strings.ReplaceAll(word, `>歌詞</p>`, `><span begin="00:01.000" end="00:02.000">歌詞</span></p>`)
-	if got, err := TtmlToLrc(word); err != nil || got != "[00:01.00]translation\n[00:01.00]<00:01.00>romaji" {
+	if got, err := TtmlToLrc(word); err != nil || got != "[00:01.00]<00:01.00>歌詞<00:02.00>\n[00:01.00]<00:01.00>romaji\n[00:01.00]translation" {
 		t.Fatalf("word: %q, %v", got, err)
 	}
 	plain := `<tt xmlns:itunes="urn:test" itunes:timing="None"><body><div><p>plain lyrics</p></div></body></tt>`
 	if got, err := TtmlToLrc(plain); err != nil || got != "plain lyrics" {
 		t.Fatalf("plain: %q, %v", got, err)
+	}
+}
+
+func TestJapaneseAndKoreanOriginalsSurviveTransliteration(t *testing.T) {
+	for _, language := range []struct{ name, original, romanized string }{
+		{"Japanese", "歌詞", "kashi"}, {"Korean", "가사", "gasa"},
+	} {
+		for _, timing := range []string{"Line", "Word"} {
+			t.Run(language.name+"/"+timing, func(t *testing.T) {
+				original := language.original
+				romanized := language.romanized
+				body := `<p begin="00:01.000" itunes:key="a">` + original + `</p>`
+				roman := `<text for="a">` + romanized + `</text>`
+				want := "[00:01.00]" + original + "\n[00:01.00]" + romanized + "\n[00:01.00]translation"
+				if timing == "Word" {
+					body = `<p itunes:key="a"><span begin="00:01.000" end="00:02.000">` + original + `</span></p>`
+					roman = `<text for="a"><span begin="00:01.000">` + romanized + `</span></text>`
+					want = "[00:01.00]<00:01.00>" + original + "<00:02.00>\n[00:01.00]<00:01.00>" + romanized + "\n[00:01.00]translation"
+				}
+				ttml := `<tt xmlns:itunes="urn:test" itunes:timing="` + timing + `"><head><metadata><iTunesMetadata><transliterations><transliteration>` + roman + `</transliteration></transliterations><translations><translation><text for="a" text="translation"/></translation></translations></iTunesMetadata></metadata></head><body><div>` + body + `</div></body></tt>`
+				got, err := TtmlToLrc(ttml)
+				if err != nil || got != want {
+					t.Fatalf("original/transliteration/translation: %q, %v; want %q", got, err, want)
+				}
+				old := wrapperlite.Default
+				t.Cleanup(func() { wrapperlite.Default = old })
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": map[string]string{"lyrics": ttml}})
+				}))
+				defer server.Close()
+				if _, err := wrapperlite.Init(server.URL); err != nil {
+					t.Fatal(err)
+				}
+				if raw, err := Get("test", "", "", "ttml"); err != nil || raw != ttml {
+					t.Fatalf("TTML must remain byte-identical: %v", err)
+				}
+			})
+		}
 	}
 }
 
