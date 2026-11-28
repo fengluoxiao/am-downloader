@@ -45,7 +45,7 @@ npm start
 
 ## 首次配置与后续更新
 
-`doctor` 会检查本机依赖、下载器与 Temari 的 SHA-256、搜索浏览器和前端资源。应全部显示 OK；它不会连接 wrapper、修改用户配置或下载记录。
+`doctor` 会检查 Electron 运行时、本机依赖、下载器与 Temari 的 SHA-256、搜索浏览器和前端资源。Electron 首次使用会下载桌面运行时，因此首次检查也需要网络。应全部显示 OK；它不会连接 wrapper、修改用户配置或下载记录。
 
 第一次启动使用仓库配置模板。在“解密服务”里选择远程服务，填写并检测自己部署的 wrapper-lite 地址；按账号实际地区设置 storefront，并设置这台电脑能访问的保存目录。wrapper-lite 部署和账号登录由使用者自行处理，见 [1Panel 文档](1panel-wrapper-lite.md)。仅连接远程服务不需要在桌面电脑安装 Docker。
 

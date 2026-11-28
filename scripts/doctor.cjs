@@ -10,6 +10,7 @@ const root = path.resolve(__dirname, '..');
 const repo = path.join(root, 'build-res', 'repo');
 const userData = path.join(process.env.APPDATA || process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'am-atmos-downloader-gui');
 const env = mediaToolEnv(repo, userData);
+delete env.ELECTRON_RUN_AS_NODE;
 let failures = 0;
 function report(name, ok, detail = '') {
   console.log(`${ok ? 'OK' : 'FAIL'} ${name}${detail ? `: ${detail}` : ''}`);
@@ -22,6 +23,8 @@ function execute(command, args) {
 (async () => {
   const [major, minor] = process.versions.node.split('.').map(Number);
   report('Node.js >= 22.12', major > 22 || (major === 22 && minor >= 12), process.version);
+  try { report('Electron desktop runtime', execute(require('electron'), ['--no-sandbox', '--version'])); }
+  catch { report('Electron desktop runtime', false, 'run npx install-electron --no with access to the Electron download server'); }
   const supported = ['win32', 'linux'].includes(process.platform) && process.arch === 'x64';
   report('Bundled downloader platform', supported, `${process.platform}/${process.arch} (Windows/Linux x64)`);
   const manifest = JSON.parse(fs.readFileSync(path.join(repo, 'downloader-version.json'), 'utf8'));
