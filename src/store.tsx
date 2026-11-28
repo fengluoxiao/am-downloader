@@ -223,7 +223,11 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
         )
       );
     });
-    return () => { offLog(); offExit(); };
+    const offTrack = window.api.onDlTrackComplete(({ downloaded }) => {
+      // Completed songs survive stopping a later member of the same album.
+      setDownloadedItems((prev) => mergeDownloaded(prev, downloaded));
+    });
+    return () => { offLog(); offExit(); offTrack(); };
   }, []);
 
   useEffect(() => {

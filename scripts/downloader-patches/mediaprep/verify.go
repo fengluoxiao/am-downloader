@@ -40,9 +40,9 @@ func Verify(filename, ffmpeg string, expectedMillis int) error {
 	if !finished || decodedMicros <= 0 {
 		return fmt.Errorf("audio decoder did not finish a nonempty track")
 	}
-	// Catalog durations can include codec padding or differ by rounding. Count
-	// decoded samples (asetpts removes timestamp gaps), allowing one second.
-	if expectedMillis > 0 && decodedMicros+1000000 < int64(expectedMillis)*1000 {
+	// The caller supplies the selected media playlist duration. Catalog timing
+	// can refer to another mix. Allow only codec priming and playlist rounding.
+	if expectedMillis > 0 && decodedMicros+200000 < int64(expectedMillis)*1000 {
 		return fmt.Errorf("incomplete audio: decoded %.3fs, expected %.3fs", float64(decodedMicros)/1e6, float64(expectedMillis)/1000)
 	}
 	return nil

@@ -13,7 +13,7 @@ const root = path.resolve(__dirname, '..');
   fs.mkdirSync(repo);
   const configPath = path.join(repo, 'config.yaml');
   const mapped = String.raw`Y:\music\dolbyatmos`;
-  const original = `alac-save-folder: Local\natmos-save-folder: "${mapped}" # NAS music\naac-save-folder: AAC\nmv-save-folder: MV\nwrapper-mode: remote\nwrapper-lite-url: http://127.0.0.1:1\n`;
+  const original = `alac-save-folder: Local\natmos-save-folder: "${mapped}" # NAS music\naac-save-folder: AAC\nmv-save-folder: MV\nsave-animated-artwork: false\nemby-animated-artwork: false\nembed-cover: true\nwrapper-mode: remote\nwrapper-lite-url: http://127.0.0.1:1\n`;
   fs.writeFileSync(configPath, original);
   const launcher = path.join(temp, 'launch.cjs');
   fs.writeFileSync(launcher, `
@@ -42,17 +42,32 @@ ipcMain.handle('dialog:pickFolder', () => ({ ok: true, path: ${JSON.stringify(ma
     const field = () => win.getByRole('textbox', { name: '全景声保存目录', exact: true });
     assert.equal(await field().inputValue(), mapped, 'startup repairs old invalid YAML');
 
+    // Artwork options are available in simple settings and save as YAML booleans.
+    const animation = () => win.locator('.settings-entry').filter({ hasText: '下载动态封面（MP4）' }).getByRole('switch');
+    const staticCover = () => win.locator('.settings-entry').filter({ hasText: '内嵌静态封面' }).getByRole('switch');
+    assert.equal(await animation().getAttribute('aria-checked'), 'false');
+    assert.equal(await staticCover().getAttribute('aria-checked'), 'true');
+    await animation().click();
+    await win.locator('.settings-entry').filter({ hasText: '内嵌动态封面（默认关闭）' }).getByRole('switch').click();
+    await win.locator('.settings-entry').filter({ hasText: '默认动态封面画幅' }).getByRole('button').click();
+    await win.getByRole('option', { name: '竖版', exact: true }).click();
+
     // Manual input supports Chinese, spaces and UNC shares.
     const share = String.raw`\\NAS\Media Share\音乐\Dolby Atmos`;
     await field().fill(share);
     await win.getByRole('button', { name: '保存', exact: true }).click();
     await win.getByText('配置已保存', { exact: true }).waitFor();
     assert.equal(yaml.load(fs.readFileSync(configPath, 'utf8'))['atmos-save-folder'], share);
+    assert.equal(yaml.load(fs.readFileSync(configPath, 'utf8'))['save-animated-artwork'], true);
+    assert.equal(yaml.load(fs.readFileSync(configPath, 'utf8'))['embed-cover'], true);
+    assert.equal(yaml.load(fs.readFileSync(configPath, 'utf8'))['merge-animated-artwork'], true);
+    assert.equal(yaml.load(fs.readFileSync(configPath, 'utf8'))['animated-artwork-layout'], 'tall');
     await win.getByRole('button', { name: '重新加载', exact: true }).click();
     assert.equal(await field().inputValue(), share, 'reload does not double backslashes');
 
     // The folder picker takes the same serialization path as typed input.
     await field().locator('..').getByRole('button', { name: '选择', exact: true }).click();
+    await win.waitForFunction((mapped) => document.querySelector('input[aria-label="全景声保存目录"]').value === mapped, mapped);
     assert.equal(await field().inputValue(), mapped);
     await win.getByRole('button', { name: '保存', exact: true }).click();
     await win.waitForFunction((mapped) => document.querySelector('input[aria-label="全景声保存目录"]').value === mapped, mapped);
@@ -64,6 +79,8 @@ ipcMain.handle('dialog:pickFolder', () => ({ ok: true, path: ${JSON.stringify(ma
     app = null;
     win = await launch();
     assert.equal(await field().inputValue(), mapped, 'restart keeps the exact drive path');
+    assert.equal(await animation().getAttribute('aria-checked'), 'true', 'restart keeps animated artwork enabled');
+    assert.match(await win.locator('.settings-entry').filter({ hasText: '默认动态封面画幅' }).getByRole('button').innerText(), /竖版/);
     await win.getByRole('button', { name: '保存', exact: true }).click();
     await win.getByText('配置已保存', { exact: true }).waitFor();
     assert.equal(yaml.load(fs.readFileSync(configPath, 'utf8'))['atmos-save-folder'], mapped);

@@ -1,4 +1,4 @@
-// Run with Vite on port 5173. Uses an isolated config and a local fake HTTP service.
+// Uses built assets, isolated app data and a local fake HTTP service.
 const { _electron } = require('playwright');
 const http = require('node:http');
 const fs = require('node:fs');
@@ -26,15 +26,23 @@ const root = path.resolve(__dirname, '..');
   fs.writeFileSync(configPath, yaml.dump(config));
   const binaryName = process.platform === 'win32' ? 'apple-music-dl.exe' : 'apple-music-dl';
   fs.copyFileSync(path.join(root, 'build-res/repo', binaryName), path.join(repo, binaryName));
+  if (process.platform !== 'win32') fs.chmodSync(path.join(repo, binaryName), 0o755);
   const libraryName = process.platform === 'win32' ? 'temari.dll' : 'libtemari.so';
   fs.copyFileSync(path.join(root, 'build-res/repo', libraryName), path.join(repo, libraryName));
   const native = require('node:child_process').execFileSync(path.join(repo, binaryName), ['--self-test'], { cwd: repo, encoding: 'utf8', windowsHide: true });
   assert.match(native, /wrapper-lite \+ Temari ready/);
-  const env = { ...process.env, AM_DL_REPO: repo, VITE_DEV_SERVER_URL: 'http://localhost:5173' };
+  const launcher = path.join(repo, 'launch.cjs');
+  fs.writeFileSync(launcher, `
+const { app } = require('electron');
+app.setPath('userData', ${JSON.stringify(path.join(repo, 'user-data'))});
+require(${JSON.stringify(path.join(root, 'electron/main.cjs'))});
+`);
+  const env = { ...process.env, AM_DL_REPO: repo };
   delete env.ELECTRON_RUN_AS_NODE;
+  delete env.VITE_DEV_SERVER_URL;
   let app;
   try {
-    app = await _electron.launch({ args: ['.', '--no-sandbox'], cwd: root, env });
+    app = await _electron.launch({ args: [launcher, '--no-sandbox'], cwd: root, env });
     const win = await app.firstWindow();
     const errors = [];
     win.on('pageerror', (error) => errors.push(error.message));
@@ -75,7 +83,7 @@ const root = path.resolve(__dirname, '..');
     await win.screenshot({ path: path.join(root, 'test-results/wrapper-lite-service.png'), fullPage: true });
     assert.deepEqual(errors, []);
     await app.close();
-    app = await _electron.launch({ args: ['.', '--no-sandbox'], cwd: root, env });
+    app = await _electron.launch({ args: [launcher, '--no-sandbox'], cwd: root, env });
     const second = await app.firstWindow();
     await second.waitForFunction(() => Boolean(window.api));
     status = await second.evaluate(() => window.api.getStatus());
@@ -86,5 +94,6 @@ const root = path.resolve(__dirname, '..');
     if (app) await app.close();
     server.closeAllConnections();
     server.close();
+    fs.rmSync(repo, { recursive: true, force: true });
   }
 })().catch((error) => { console.error(error); process.exitCode = 1; });

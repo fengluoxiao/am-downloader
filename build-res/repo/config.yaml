@@ -7,6 +7,9 @@ embed-lrc: true
 save-lrc-file: false
 save-artist-cover: false
 save-animated-artwork: false    # If enabled, requires ffmpeg
+merge-animated-artwork: false   # Embed both original MP4 artworks after verification; see animated-artwork-storage
+animated-artwork-storage: attachment # attachment: music-compatible M4A; video-tracks: regular MP4 video tracks
+animated-artwork-layout: square # default video track: square or tall; all available shapes are included
 emby-animated-artwork: false    # If enabled, requires ffmpeg
 embed-cover: true
 cover-size: 5000x5000

@@ -16,6 +16,8 @@ const ENUMS: Record<string, { options: string[]; label: string }> = {
   'lrc-type': { options: ['lyrics', 'syllable-lyrics'], label: '歌词类型' },
   'lrc-format': { options: ['lrc', 'ttml'], label: '歌词格式' },
   'cover-format': { options: ['jpg', 'png', 'original'], label: '封面格式' },
+  'animated-artwork-layout': { options: ['square', 'tall'], label: '默认动态封面画幅' },
+  'animated-artwork-storage': { options: ['attachment', 'video-tracks'], label: '动态封面内嵌方式' },
   'get-m3u8-mode': { options: ['hires', 'all'], label: 'm3u8 获取模式' },
   'wrapper-mode': { options: ['local', 'remote'], label: 'wrapper-lite 连接方式' },
   'aac-type': { options: ['aac-lc', 'aac', 'aac-binaural', 'aac-downmix'], label: 'AAC 类型' },
@@ -33,9 +35,10 @@ const LABELS: Record<string, string> = {
   'embed-lrc': '内嵌歌词',
   'save-lrc-file': '保存歌词文件',
   'save-artist-cover': '保存艺人封面',
-  'save-animated-artwork': '保存动态封面 (需 ffmpeg)',
-  'emby-animated-artwork': 'Emby 动态封面 (需 ffmpeg)',
-  'embed-cover': '内嵌封面',
+  'save-animated-artwork': '下载动态封面（MP4）',
+  'merge-animated-artwork': '内嵌动态封面（默认关闭）',
+  'emby-animated-artwork': 'Emby 动态封面（GIF）',
+  'embed-cover': '内嵌静态封面',
   'cover-size': '封面尺寸',
   'tag-sort-order': '写入排序标签',
   'tag-itunes-id': '写入 iTunes ID',
@@ -52,7 +55,7 @@ const LABELS: Record<string, string> = {
   ...Object.fromEntries(Object.entries(ENUMS).map(([k, v]) => [k, v.label])),
 };
 
-const SIMPLE_KEYS = new Set(['wrapper-mode', 'wrapper-lite-url', 'language', 'lrc-type', 'lrc-format', 'embed-lrc', 'save-lrc-file', 'alac-save-folder', 'atmos-save-folder', 'aac-save-folder', 'mv-save-folder', 'alac-max', 'atmos-max']);
+const SIMPLE_KEYS = new Set(['wrapper-mode', 'wrapper-lite-url', 'language', 'lrc-type', 'lrc-format', 'embed-lrc', 'save-lrc-file', 'save-animated-artwork', 'merge-animated-artwork', 'animated-artwork-storage', 'animated-artwork-layout', 'embed-cover', 'alac-save-folder', 'atmos-save-folder', 'aac-save-folder', 'mv-save-folder', 'alac-max', 'atmos-max']);
 
 type ViewMode = 'simple' | 'advanced' | 'raw';
 
@@ -111,7 +114,8 @@ export default function SettingsPage() {
     if (e.key.endsWith('-save-folder')) return <PathPicker label={LABELS[e.key] || e.key} value={v} onPick={(next) => setVal(e.key, next)} kind="folder" />;
     if (e.key === 'ffmpeg-path' || e.key.endsWith('-path')) return <PathPicker label={LABELS[e.key] || e.key} value={v} onPick={(next) => setVal(e.key, next)} kind="file" />;
     const en = ENUMS[e.key];
-    if (en) return <Select value={v} options={en.options.map((o) => ({ value: o, label: o }))} onChange={(nv) => setVal(e.key, nv)} />;
+    if (e.key === 'animated-artwork-storage') return <Select value={v} options={[{ value: 'attachment', label: '音乐兼容：MP4 附件（需播放器适配）' }, { value: 'video-tracks', label: '视频模式：MP4 多视频轨' }]} onChange={(nv) => setVal(e.key, nv)} />;
+    if (en) return <Select value={v} options={en.options.map((o) => ({ value: o, label: e.key === 'animated-artwork-layout' ? (o === 'square' ? '方形（默认）' : '竖版') : o }))} onChange={(nv) => setVal(e.key, nv)} />;
     return <TextInput value={v} onChange={(ev) => setVal(e.key, ev.target.value)} />;
   };
 
@@ -134,6 +138,7 @@ export default function SettingsPage() {
         {notice && <Notice tone={notice.tone} className="settings-notice">{notice.text}</Notice>}
         <Notice tone="info" className="settings-notice">1Panel 部署选择 remote 并填写 wrapper-lite HTTP 地址；歌词直接使用服务账号。storefront 需与账号区域一致（cn/us/jp...）；atmos-max 可选 2768 / 2448。</Notice>
         <Notice tone="info" className="settings-notice">保存目录支持本机磁盘、已挂载的 NAS 盘（例如 Y:\music\dolbyatmos）和 UNC 网络共享（例如 \\NAS\music）。可以直接输入路径或点击选择。</Notice>
+        <Notice tone="info" className="settings-notice">内嵌默认关闭。音乐兼容模式将方形、竖版的原始 MP4 作为附件存入歌曲，保留音轨、静态封面和原标签；普通播放器可继续播放音乐，动画需播放器适配附件格式（并非 Apple 通用标准）。视频模式生成「歌名.mp4」，包含两条可切换的视频轨，部分播放器会将其归为视频。两种方式均不转换 GIF。</Notice>
 
         {view === 'raw' ? (
           <div className="settings-raw">

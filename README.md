@@ -15,6 +15,8 @@ This project is a desktop wrapper and workflow tool. The bundled downloader now 
 - Start, stop and inspect a local wrapper-lite Docker container.
 - Save multiple Apple ID wrapper account slots with independent storefront settings.
 - Edit downloader configuration from a simple mode or raw YAML mode.
+- Save Apple Music animated artwork as separate MP4 files beside the music, while embedding static cover art in the audio.
+- Optionally embed both animated artwork MP4s as attachments inside the song, or save a song MP4 with two video tracks; embedding is off by default and must be enabled in Settings.
 - Linux/Hyprland compatibility mode disables GPU compositing by default to avoid window freezes.
 
 ## Credits
@@ -28,11 +30,13 @@ This application stands on top of these projects:
 
 ## Requirements
 
-- Node.js 20 or newer.
+- Node.js 22.12 or newer.
 - A logged-in wrapper-lite HTTP service (default `http://127.0.0.1:12340`). Docker is required only when managing the service on this computer.
 - MP4Box available in `PATH`.
 - FFmpeg available in `PATH`, or configured with `ffmpeg-path`, for mandatory full-track audio verification.
 - A valid Apple Music subscription for the account used with the wrapper.
+
+For a fresh checkout on another computer, follow [完整安装与更新步骤](docs/installation.md). This includes FFmpeg/GPAC installation, the search browser and `npm run doctor` to verify the local runtime. Bundled downloaders target Windows/Linux x64; Go is needed only to rebuild them. Wrapper-lite deployment and login are configured separately by each user.
 
 MP4Box runs on the computer running this desktop app, including when wrapper-lite is on a 1Panel server. On Windows, install [GPAC](https://gpac.io/downloads/) (for example, `winget install --id GPAC.GPAC --exact`). The app also checks the standard `Program Files/GPAC` directories and its own `tools/gpac` directory inside the app user data folder. A portable copy must include MP4Box's supporting DLLs. Dependency checks and download processes use the same search path; missing MP4Box is reported before downloading begins.
 
@@ -48,9 +52,21 @@ Both development and packaged builds copy the bundled downloader into the writab
 
 Before embedding cover art and writing metadata, MP4Box remuxes downloaded audio into a flat MP4 with a supported major brand. It copies the compressed samples without re-encoding, preserving Dolby Atmos audio while avoiding `unsupported ftyp: 69736f35` (`iso5`) errors.
 
+In Settings → Simple, enable **下载动态封面（MP4）** (`save-animated-artwork`) to save available Apple Music motion artwork alongside the album or selected song as `square_animated_artwork.mp4` and `tall_animated_artwork.mp4`. Availability and aspect ratios vary by release. FFmpeg is required. **内嵌静态封面** (`embed-cover`) embeds the usual still image; these switches do not embed a moving cover into M4A files. The optional Emby setting generates an animated folder image, whose display depends on the media server and client.
+
+**内嵌动态封面（默认关闭）** (`merge-animated-artwork`) must be enabled manually in Settings. It includes both available square and tall originals. **默认动态封面画幅** (`animated-artwork-layout`, `square` or `tall`) selects the initial layout.
+
+**音乐兼容：MP4 附件** (`animated-artwork-storage: attachment`, the default mode) keeps the normal song filename and M4A audio format. Both original MP4 clips are embedded as attachments, without video tracks, audio conversion or changes to the original music tags and static cover. Ordinary audio playback remains available. Animated playback requires player integration with this application-specific attachment format; this is not an Apple Music or Emby standard, and no existing animation support is assumed. The [attachment format and reference reader](docs/animated-artwork-attachments.md) are documented for integration.
+
+**视频模式：MP4 多视频轨** (`animated-artwork-storage: video-tracks`) saves `Song.mp4` with regular square/tall video tracks. Both retain their original resolution and loop through the song. Some players will classify this mode as video regardless of music tags. Only after full decode, audio packet equality and transfer checks does the final MP4 replace the intermediate audio file. Both modes preserve the source on failure and record only the completed song path. Albums without motion artwork retain the original audio format. These options apply to new tasks; existing library files are not rewritten automatically.
+
 ALAC and Dolby Atmos downloads check the encryption key for every fragment, including tracks that switch from the shared prefetch key after two fragments (around 30 seconds). Templates stay alive until all concurrent decrypt workers finish. Missing or truncated fragments fail the download. Files already corrupted by the older downloader need to be downloaded again; changing their tags cannot restore the audio.
 
-Before publishing a song or reporting it as downloaded, the downloader decodes the entire audio with FFmpeg, checks for decode errors and compares the decoded duration with the catalog duration (allowing one second for padding and rounding). This check also runs when an existing file is reused. A missing decoder or a failed check is an error, and no success receipt is issued. FFmpeg reads the file without changing or re-encoding the saved audio. Windows also searches `tools/ffmpeg` inside the app user data folder; `winget install --id Gyan.FFmpeg --exact` is another installation option.
+Before publishing a song or reporting it as downloaded, the downloader decodes the entire audio with FFmpeg and checks for decode errors. HLS downloads compare decoded duration with the selected rendition's actual segment durations, allowing 200 ms for codec priming and rounding. Catalog durations can refer to another mix and are not used to reject complete Atmos audio. This check also runs when an existing file is reused. A missing decoder or a failed check is an error, and no success receipt is issued for that track. FFmpeg reads the file without changing or re-encoding the saved audio. Windows also searches `tools/ffmpeg` inside the app user data folder; `winget install --id Gyan.FFmpeg --exact` is another installation option.
+
+In JSON mode, a failed batch exits with an error after returning receipts for tracks that did finish successfully. It does not wait for interactive input, and an incomplete album is not marked as fully downloaded.
+
+The desktop finalizes each verified song and embeds its enabled artwork before the downloader proceeds to the next song. Stopping an album keeps completed song receipts. Motion artwork downloads fetch every HLS segment with validated byte ranges, then remux locally and fully decode against the selected playlist's total duration. Existing motion MP4s undergo the same duration check and incomplete files are replaced only after a complete download passes verification.
 
 Old TCP connection keys are migrated automatically, with the original configuration backed up as `config.yaml.pre-wrapper-lite.bak`. New local accounts use `wrapper-lite-accounts`; sign in again rather than reusing old wrapper sessions.
 

@@ -37,9 +37,14 @@ function migrateConfig(raw) {
     next = next.replace(/^media-user-token:/m, 'station-token:');
   }
   next = next.replace(/^media-user-token:[^\r\n]*(?:\r?\n|$)/gm, '');
-  const defaults = { 'wrapper-lite-url': DEFAULT_URL, 'wrapper-mode': 'local', 'temari-lib': '', 'station-token': '' };
+  const defaults = { 'wrapper-lite-url': DEFAULT_URL, 'wrapper-mode': 'local', 'temari-lib': '', 'station-token': '', 'merge-animated-artwork': false, 'animated-artwork-layout': 'square', 'animated-artwork-storage': 'attachment' };
   for (const [key, value] of Object.entries(defaults)) {
     if (!new RegExp(`^${key}:`, 'm').test(next)) next += `\n${key}: ${JSON.stringify(value)}\n`;
+  }
+  // The native downloader supplies the MP4 assets consumed by the merge step.
+  if (/^merge-animated-artwork:\s*true(?:\s|$)/m.test(next)) {
+    if (/^save-animated-artwork:/m.test(next)) next = next.replace(/^save-animated-artwork:[^\r\n]*/m, 'save-animated-artwork: true');
+    else next += '\nsave-animated-artwork: true\n';
   }
   return next;
 }

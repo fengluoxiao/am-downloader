@@ -31,6 +31,14 @@ func TestFullAudioVerification(t *testing.T) {
 			if err := Verify(filename, ffmpeg, 4000); err != nil {
 				t.Fatalf("valid full track: %v", err)
 			}
+			// The actual selected stream, not a longer catalog mix, is the
+			// reference. Small codec priming is normal; missing audio is not.
+			if err := Verify(filename, ffmpeg, 4064); err != nil {
+				t.Fatalf("normal stream priming rejected: %v", err)
+			}
+			if err := Verify(filename, ffmpeg, 4400); err == nil {
+				t.Fatal("missing 400ms of the selected stream was accepted")
+			}
 			unchanged, _ := os.ReadFile(filename)
 			if sha256.Sum256(original) != sha256.Sum256(unchanged) {
 				t.Fatal("verification modified the source")

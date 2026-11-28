@@ -176,6 +176,7 @@ declare global {
       downloadResume: (id: string) => Promise<{ ok: boolean; error?: string }>;
       onDlLog: (cb: (data: { id: string; chunk: string }) => void) => () => void;
       onDlExit: (cb: (data: { id: string; code: number; downloaded?: import('./download-history').DownloadedItem[] }) => void) => () => void;
+      onDlTrackComplete: (cb: (data: { id: string; downloaded: import('./download-history').DownloadedItem[] }) => void) => () => void;
       reconcileDownloaded: (items: import('./download-history').DownloadedItem[], histories: { url: string; mode: string; song: boolean; log: string }[]) => Promise<import('./download-history').DownloadedItem[]>;
       onLibraryChanged: (cb: (change: import('./download-history').LibraryChange) => void) => () => void;
       listFiles: () => Promise<AudioFile[]>;

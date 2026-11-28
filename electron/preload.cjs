@@ -72,6 +72,11 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('dl-exit', fn);
     return () => ipcRenderer.removeListener('dl-exit', fn);
   },
+  onDlTrackComplete: (cb) => {
+    const fn = (_e, data) => cb(data);
+    ipcRenderer.on('dl-track-complete', fn);
+    return () => ipcRenderer.removeListener('dl-track-complete', fn);
+  },
 
   listFiles: () => ipcRenderer.invoke('files:list'),
   fileRoots: () => ipcRenderer.invoke('files:roots'),

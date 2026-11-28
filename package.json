@@ -6,6 +6,9 @@
   "main": "electron/main.cjs",
   "author": "fengluoxiao <fengluoxiao@yeah.net>",
   "homepage": "https://github.com/fengluoxiao/am-downloader",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "dev": "concurrently -k \"npm:dev:vite\" \"npm:dev:electron\"",
     "dev:vite": "vite",
@@ -14,10 +17,15 @@
     "dist": "vite build && electron-builder --linux deb",
     "start": "npm run build && electron . --no-sandbox",
     "typecheck": "tsc --noEmit",
+    "setup:browser": "playwright install chromium",
+    "doctor": "node scripts/doctor.cjs",
+    "test:browser": "node --test tests/search-browser.test.cjs",
     "build:downloader": "node scripts/build-downloader.cjs",
     "test:wrapper": "node --test tests/wrapper-lite.test.cjs",
     "test:history": "node --test tests/download-history.test.cjs",
     "test:paths": "node --test tests/config-paths.test.cjs",
+    "test:animated": "node --test tests/animated-video.test.cjs",
+    "test:animated:electron": "node tests/animated-video-electron.cjs",
     "test:search": "node --test tests/search-stream.test.cjs",
     "test:search:electron": "node tests/search-stream-electron.cjs",
     "test:paths:electron": "node tests/config-paths-electron.cjs",

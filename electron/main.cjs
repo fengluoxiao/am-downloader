@@ -10,6 +10,8 @@ const { createSearchRunner } = require('./search-runner.cjs');
 const { DEFAULT_URL, connectionSettings, normalizeWrapperUrl, probeWrapper, migrateConfig } = require('./wrapper-lite.cjs');
 const downloadHistory = require('./download-history.cjs');
 const { mediaToolEnv } = require('./media-tools.cjs');
+const { createTrackFinalizer } = require('./track-finalizer.cjs');
+const { launchSearchBrowser } = require('./search-browser.cjs');
 
 // Hyprland 下 Electron 的 GPU compositing / GPU process 都可能在窗口创建后假死或 SIGTRAP。
 // 默认在 Hyprland 走软件渲染；AM_GUI_DISABLE_GPU=0 可关闭该兼容层；AM_GUI_OZONE=x11/wayland 可手动覆盖 ozone。
@@ -324,7 +326,7 @@ async function ensureSearchPage() {
       searchBrowser = null;
     }
     const playwright = require('playwright');
-    searchBrowser = await playwright.chromium.launch({ channel: 'msedge' });
+    searchBrowser = await launchSearchBrowser(playwright);
     const context = await searchBrowser.newContext({
       userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
       javaScriptEnabled: true,
@@ -651,7 +653,11 @@ ipcMain.handle('download:start', async (_e, opts) => {
   if (!health.regions.length) return { ok: false, error: 'wrapper-lite 尚未登录，请先完成 Apple ID 登录' };
   if (!await whichP('MP4Box')) return { ok: false, error: '本机缺少 MP4Box，无法封装或写入歌曲标签。请安装 GPAC 后重试；远程 wrapper 无需修改。' };
   if (!await whichP(readConfigObj().obj['ffmpeg-path'] || 'ffmpeg')) return { ok: false, error: '本机缺少 FFmpeg，无法进行整首音频校验。请安装 FFmpeg 或设置 ffmpeg-path 后重试。' };
+  const config = readConfigObj().obj;
+  let trackEvents = false;
+  try { trackEvents = JSON.parse(fs.readFileSync(path.join(REPO_DIR, 'downloader-version.json'), 'utf8')).features?.trackEvents === true && !debug; } catch {}
   const args = ['--json'];
+  if (trackEvents) args.push('--track-events');
   if (mode === 'atmos') args.push('--atmos');
   else if (mode === 'aac') args.push('--aac');
   if (song) args.push('--song');
@@ -661,24 +667,64 @@ ipcMain.handle('download:start', async (_e, opts) => {
 
   const id = `t${Date.now()}${Math.floor(Math.random() * 1000)}`;
   const env = mediaToolEnv(REPO_DIR, app.getPath('userData'));
+  const controller = new AbortController();
   const proc = spawn(BINARY, args, { cwd: REPO_DIR, env, detached: process.platform !== 'win32', windowsHide: true });
-  tasks.set(id, proc);
+  let activeProcess = proc;
+  const terminate = (child, signal = 'SIGTERM') => {
+    try { process.kill(-child.pid, 'SIGCONT'); } catch {}
+    try { process.kill(-child.pid, signal); } catch { try { child.kill(signal); } catch {} }
+  };
+  const job = {
+    get pid() { return activeProcess.pid; },
+    cancel() { controller.abort(); terminate(proc); if (activeProcess !== proc) terminate(activeProcess); },
+    kill(signal) { controller.abort(); terminate(proc, signal); if (activeProcess !== proc) terminate(activeProcess, signal); },
+  };
+  tasks.set(id, job);
+  const finalizer = createTrackFinalizer({
+    opts, repo: REPO_DIR, merge: config['merge-animated-artwork'] === true && !debug,
+    mergeOptions: {
+      ffmpeg: config['ffmpeg-path'] || 'ffmpeg', env, signal: controller.signal,
+      layout: config['animated-artwork-layout'], storage: config['animated-artwork-storage'],
+      onProcess: (child) => { activeProcess = child; },
+      log: (message) => send('dl-log', { id, chunk: `\n${message}\n` }),
+    },
+    acknowledge: (ack) => {
+      if (!proc.stdin.destroyed && proc.stdin.writable) proc.stdin.write(JSON.stringify(ack) + '\n', () => {});
+      activeProcess = proc;
+    },
+    onComplete: (downloaded) => send('dl-track-complete', { id, downloaded }),
+    log: (message) => send('dl-log', { id, chunk: `\n${message}\n` }),
+  });
+  proc.stdin.on('error', () => {}); // Cancellation may close the acknowledgement pipe.
+  let exited = false;
+  const finish = (code, downloaded = []) => {
+    if (exited) return;
+    exited = true;
+    tasks.delete(id);
+    send('dl-exit', { id, code, downloaded });
+  };
   let output = '';
   proc.stdout.setEncoding('utf8');
   proc.stderr.setEncoding('utf8');
   proc.stdout.on('data', (d) => {
     output = (output + String(d)).slice(-16 * 1024 * 1024);
+    finalizer.push(String(d));
     send('dl-log', { id, chunk: String(d) });
   });
   proc.stderr.on('data', (d) => send('dl-log', { id, chunk: String(d) }));
-  proc.on('close', (code) => {
-    tasks.delete(id);
-    send('dl-exit', { id, code, downloaded: downloadHistory.receipts(output, opts, REPO_DIR) });
+  proc.on('close', async (code) => {
+    if (exited) return;
+    let downloaded = [];
+    try {
+      const result = await finalizer.finish(output);
+      downloaded = result.downloaded;
+      if (result.failures) code = 1;
+    } catch (error) { send('dl-log', { id, chunk: `\n歌曲后处理失败：${error.message}\n` }); code = 1; }
+    finish(controller.signal.aborted ? 1 : code, downloaded);
   });
   proc.on('error', (err) => {
-    tasks.delete(id);
     send('dl-log', { id, chunk: `\n[启动失败] ${err.message}\n` });
-    send('dl-exit', { id, code: -1 });
+    finish(-1);
   });
   return { ok: true, id, cmd: `${BINARY} ${args.join(' ')}` };
 });
@@ -686,6 +732,7 @@ ipcMain.handle('download:start', async (_e, opts) => {
 ipcMain.handle('download:stop', (_e, id) => {
   const p = tasks.get(id);
   if (p) {
+    p.cancel?.();
     // wake a paused process group first so SIGTERM is delivered
     try { process.kill(-p.pid, 'SIGCONT'); } catch {}
     try { process.kill(-p.pid, 'SIGTERM'); } catch { try { p.kill('SIGTERM'); } catch {} }

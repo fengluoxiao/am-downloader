@@ -40,12 +40,14 @@ engine = engine.replace(oldDefault, `
             lib, err = temarimod.LoadDefault()
         }`);
 engine = require('./downloader-patches/key-rotation.cjs')(engine);
+engine = require('./downloader-patches/network-resume.cjs')(engine);
 fs.writeFileSync(enginePath, engine);
-for (const name of ['track_templates.go', 'track_templates_test.go']) {
+for (const name of ['track_templates.go', 'track_templates_test.go', 'playlist_duration.go', 'playlist_duration_test.go', 'media_stream.go', 'media_stream_test.go']) {
   fs.copyFileSync(path.join(root, 'scripts', 'downloader-patches', name), path.join(cache, 'utils', 'runv4', name));
 }
 const mainPath = path.join(cache, 'main.go');
 let main = fs.readFileSync(mainPath, 'utf8').replace(/\r\n/g, '\n');
+main = require('./downloader-patches/motion-artwork.cjs')(main);
 if (!main.includes('func main() {')) throw new Error('Upstream entry point changed');
 // Stable catalog IDs tie each successful output to its song, including album subsets.
 main = main.replace('type AddedTrack struct {', 'type AddedTrack struct {\n\tTrackID string `json:"track_id"`');
@@ -53,7 +55,16 @@ const ripStart = main.indexOf('func ripTrack(');
 const ripEnd = main.indexOf('\nfunc ripStation(', ripStart);
 const ripSource = main.slice(ripStart, ripEnd);
 if ((ripSource.match(/AddedTrack\{/g) || []).length !== 3) throw new Error('Upstream track receipts changed');
-main = main.slice(0, ripStart) + ripSource.replace(/AddedTrack\{/g, 'AddedTrack{TrackID: track.ID,') + main.slice(ripEnd);
+let patchedRip = ripSource.replace(/AddedTrack\{/g, 'AddedTrack{TrackID: track.ID,');
+const successMarkers = /\n(\t+)counter.Success\+\+\n(\t+)okDict\[track.PreID\]/g;
+if ([...patchedRip.matchAll(successMarkers)].length !== 3) throw new Error('Upstream successful track counters changed');
+patchedRip = patchedRip.replace(successMarkers, '\n$2okDict[track.PreID]')
+  .replace(/AddedTracks = append\(AddedTracks, AddedTrack\{/g, 'recordCompletedTrack(AddedTrack{');
+main = main.slice(0, ripStart) + patchedRip + main.slice(ripEnd);
+const jsonFlag = '\tpflag.BoolVar(&print_json, "json", false, "Output JSON summary at the end")';
+if (!main.includes(jsonFlag)) throw new Error('Upstream JSON flag changed');
+main = main.replace(jsonFlag, jsonFlag + '\n\tpflag.BoolVar(&trackEvents, "track-events", false, "Finalize every song with desktop acknowledgement")');
+for (const name of ['track_events.go', 'track_events_test.go']) fs.copyFileSync(path.join(root, 'scripts/downloader-patches', name), path.join(cache, name));
 // Keep all media editing off network shares and isolate each track's tag temps.
 main = main.replace('\t"main/utils/task"', '\t"main/utils/task"\n\t"main/utils/stagedoutput"\n\t"main/utils/mediaprep"');
 const embedAnchor = '\n\tcmd := exec.Command("MP4Box", "-itags", tagsString, trackPath)\n\tif err := cmd.Run(); err != nil {';
@@ -82,11 +93,30 @@ main = main.replace(convertAnchor, `${convertAnchor}
     track.SaveName = filepath.Base(published)`);
 const verification = (filename) => `
     fmt.Println("Verifying entire audio...")
-    if verifyErr := mediaprep.Verify(${filename}, Config.FFmpegPath, track.Resp.Attributes.DurationInMillis); verifyErr != nil {
+    if verifyErr := mediaprep.Verify(${filename}, Config.FFmpegPath, expectedAudioMillis); verifyErr != nil {
         fmt.Println("Audio verification failed; not marked as downloaded:", verifyErr)
         counter.Error++; return
     }
     fmt.Println("Full audio verification passed.")`;
+const qualityAnchor = '\ttrack.Quality = Quality';
+if (main.split(qualityAnchor).length !== 2) throw new Error('Upstream track quality point changed');
+main = main.replace(qualityAnchor, `${qualityAnchor}
+    var selectedMediaURL string
+    expectedAudioMillis := 0
+    if !needDlAacLc {
+        selectedMediaURL, _, err = extractMedia(track.M3u8, false)
+        if err != nil { fmt.Println("Failed to select audio stream:", err); counter.Error++; return }
+        expectedAudioMillis, err = runv4.PlaylistDurationMillis(selectedMediaURL)
+        if err != nil { fmt.Println("Failed to inspect selected audio stream:", err); counter.Error++; return }
+    }`);
+const selectAnchor = `\t\ttrackM3u8Url, _, err := extractMedia(track.M3u8, false)
+\t\tif err != nil {
+\t\t\tfmt.Println("\\u26A0 Failed to extract info from manifest:", err)
+\t\t\tcounter.Unavailable++
+\t\t\treturn
+\t\t}`;
+if (!main.includes(selectAnchor)) throw new Error('Upstream selected media download point changed');
+main = main.replace(selectAnchor, '\t\ttrackM3u8Url := selectedMediaURL');
 main = main.replace(convertAnchor, `${verification('track.SavePath')}\n${convertAnchor}
     if track.SavePath != staged.Path { ${verification('track.SavePath')} }`);
 for (const [anchor, filename] of [
@@ -96,6 +126,17 @@ for (const [anchor, filename] of [
   if (!main.includes(anchor)) throw new Error('Upstream existing-file receipt changed');
   main = main.replace(anchor, anchor + verification(filename));
 }
+const failureAnchor = `} else if Config.ExitOnError {
+\t\t\tfmt.Println("Error detected, exiting...")
+\t\t\tos.Exit(1)`;
+if (!main.includes(failureAnchor)) throw new Error('Upstream failed batch exit changed');
+main = main.replace(failureAnchor, `} else if Config.ExitOnError || print_json {
+            fmt.Println("Error detected, exiting...")
+            if print_json {
+                receipts, jsonErr := json.Marshal(AddedTracks)
+                if jsonErr == nil { fmt.Println(string(receipts)) }
+            }
+            os.Exit(1)`);
 main = main.replace('func main() {', `func main() {
     if len(os.Args) == 2 && os.Args[1] == "--self-test" {
         if err := runv4.Init(""); err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
@@ -112,13 +153,19 @@ fs.mkdirSync(mediaPackage, { recursive: true });
 for (const name of fs.readdirSync(path.join(root, 'scripts', 'downloader-patches', 'mediaprep'))) {
   fs.copyFileSync(path.join(root, 'scripts', 'downloader-patches', 'mediaprep', name), path.join(mediaPackage, name));
 }
-fs.copyFileSync(path.join(root, 'scripts', 'downloader-patches', 'tagging_integration_test.go'), path.join(cache, 'tagging_integration_test.go'));
-run(go, ['fmt', './utils/runv4', './utils/stagedoutput', './utils/lyrics', './utils/mediaprep'], { cwd: cache });
-// Includes real Temari decryption golden vectors and the HTTP client contract.
-run(go, ['test', './utils/wrapperlite', './utils/runv4', './utils/stagedoutput', './utils/lyrics', './utils/mediaprep'], { cwd: cache });
-if (process.env.AM_TEST_MP4BOX) {
-  run(go, ['test', '-count=1', '-tags=stagingintegration', 'main.go', 'tagging_integration_test.go'], { cwd: cache });
+const motionPackage = path.join(cache, 'utils', 'motionartwork');
+fs.mkdirSync(motionPackage, { recursive: true });
+for (const name of fs.readdirSync(path.join(root, 'scripts', 'downloader-patches', 'motionartwork'))) {
+  fs.copyFileSync(path.join(root, 'scripts', 'downloader-patches', 'motionartwork', name), path.join(motionPackage, name));
 }
+fs.copyFileSync(path.join(root, 'scripts', 'downloader-patches', 'tagging_integration_test.go'), path.join(cache, 'tagging_integration_test.go'));
+run(go, ['fmt', './utils/runv4', './utils/stagedoutput', './utils/lyrics', './utils/mediaprep', './utils/motionartwork'], { cwd: cache });
+run(go, ['fmt', '.'], { cwd: cache });
+// Includes real Temari decryption golden vectors and the HTTP client contract.
+run(go, ['test', './utils/wrapperlite', './utils/runv4', './utils/stagedoutput', './utils/lyrics', './utils/mediaprep', './utils/motionartwork'], { cwd: cache });
+const entryTests = ['main.go', 'track_events.go', 'track_events_test.go'];
+if (process.env.AM_TEST_MP4BOX) entryTests.push('tagging_integration_test.go');
+run(go, ['test', '-count=1', ...(process.env.AM_TEST_MP4BOX ? ['-tags=stagingintegration'] : []), ...entryTests], { cwd: cache });
 fs.mkdirSync(output, { recursive: true });
 const hashes = {};
 const moduleDir = execFileSync(go, ['list', '-m', '-f', '{{.Dir}}', 'github.com/WorldObservationLog/Temari/bindings/go'], { cwd: cache, encoding: 'utf8', windowsHide: true }).trim();
@@ -137,6 +184,6 @@ for (const [os, name] of [['linux', 'apple-music-dl'], ['windows', 'apple-music-
   });
   hashes[name] = crypto.createHash('sha256').update(fs.readFileSync(path.join(output, name))).digest('hex');
 }
-fs.writeFileSync(path.join(output, 'downloader-version.json'), JSON.stringify({ source, revision, temari: 'v0.3.0', packagingPatch: 'Load Temari beside executable; offline --self-test; track IDs in JSON receipts; local media staging and atomic publication with sharing-violation retries; tolerate missing optional TTML metadata; lossless MP4Box remux before metadata for iso5 fragmented audio; honor key rotation at every fragment, retain templates until workers finish, reject incomplete media; mandatory full-track FFmpeg decode and duration verification before success receipts', architecture: 'amd64', hashes }, null, 2) + '\n');
+fs.writeFileSync(path.join(output, 'downloader-version.json'), JSON.stringify({ source, revision, temari: 'v0.3.0', features: { trackEvents: true }, packagingPatch: 'Load Temari beside executable; offline --self-test; track IDs in JSON receipts; local media staging and atomic publication with sharing-violation retries; tolerate missing optional TTML metadata; lossless MP4Box remux before metadata for iso5 fragmented audio; honor key rotation at every fragment, retain templates until workers finish, reject incomplete media; mandatory full-track FFmpeg decode and duration verification before success receipts using selected rendition timing; emit partial JSON receipts on failed batches; validated HTTP byte-range recovery with HTTP/1.1 fallback; finalize each track before downloading the next and emit verified completion events', architecture: 'amd64', hashes }, null, 2) + '\n');
 const selfTestName = process.platform === 'win32' ? 'apple-music-dl.exe' : 'apple-music-dl';
 if (process.arch === 'x64' && ['linux', 'win32'].includes(process.platform)) run(path.join(output, selfTestName), ['--self-test']);
