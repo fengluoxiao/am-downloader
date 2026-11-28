@@ -12,6 +12,7 @@ const downloadHistory = require('./download-history.cjs');
 const { mediaToolEnv } = require('./media-tools.cjs');
 const { createTrackFinalizer } = require('./track-finalizer.cjs');
 const { launchSearchBrowser } = require('./search-browser.cjs');
+const metadataRefresh = require('./metadata-refresh.cjs');
 
 // Hyprland 下 Electron 的 GPU compositing / GPU process 都可能在窗口创建后假死或 SIGTRAP。
 // 默认在 Hyprland 走软件渲染；AM_GUI_DISABLE_GPU=0 可关闭该兼容层；AM_GUI_OZONE=x11/wayland 可手动覆盖 ozone。
@@ -911,6 +912,25 @@ ipcMain.handle('files:list', () => {
 });
 
 ipcMain.handle('files:roots', () => normalizeFileRoots());
+
+ipcMain.handle('files:metadataInspect', async (_e, file) => {
+  try {
+    if (!pathInsideRoots(file)) throw new Error('歌曲不在已配置的保存目录中');
+    return { ok: true, ...await metadataRefresh.inspect(file) };
+  } catch (error) { return { ok: false, error: error.message }; }
+});
+
+ipcMain.handle('files:metadataRefresh', async (_e, file, sourceUrl) => {
+  try {
+    if (!pathInsideRoots(file)) throw new Error('歌曲不在已配置的保存目录中');
+    const config = readConfigObj().obj;
+    const result = await metadataRefresh.refresh(file, sourceUrl, {
+      binary: BINARY, repo: REPO_DIR, ffmpeg: config['ffmpeg-path'] || 'ffmpeg',
+      env: mediaToolEnv(REPO_DIR, app.getPath('userData')),
+    });
+    return { ok: true, ...result };
+  } catch (error) { return { ok: false, error: error.message }; }
+});
 
 ipcMain.handle('download:reconcile', (_e, items, histories) => {
   const recycle = readRecycleIndex();

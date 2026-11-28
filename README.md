@@ -11,6 +11,7 @@ This project is a desktop wrapper and workflow tool. The bundled downloader now 
 - Download Dolby Atmos, ALAC or AAC depending on the selected mode.
 - Manage active downloads and download history with pause, resume, cancel and log viewing.
 - Manage downloaded files in a separate file manager page with thumbnails and recycle-bin restore.
+- Right-click a song in File Management to fetch and rewrite metadata without downloading its audio again. Use its saved source link, search for a match, or paste an Apple Music song URL. M4A/MP4/M4B, FLAC and MP3 are supported; original audio is verified and existing motion attachments are preserved. Failed lyrics/cover requests keep existing values and show a warning.
 - Connect to wrapper-lite over HTTP, locally or on a 1Panel server.
 - Start, stop and inspect a local wrapper-lite Docker container.
 - Save multiple Apple ID wrapper account slots with independent storefront settings.

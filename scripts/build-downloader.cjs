@@ -64,6 +64,11 @@ main = main.slice(0, ripStart) + patchedRip + main.slice(ripEnd);
 const jsonFlag = '\tpflag.BoolVar(&print_json, "json", false, "Output JSON summary at the end")';
 if (!main.includes(jsonFlag)) throw new Error('Upstream JSON flag changed');
 main = main.replace(jsonFlag, jsonFlag + '\n\tpflag.BoolVar(&trackEvents, "track-events", false, "Finalize every song with desktop acknowledgement")');
+main = main.replace(jsonFlag, jsonFlag + '\n\tpflag.BoolVar(&metadataOnly, "metadata-only", false, "Fetch song metadata without downloading audio")');
+const metadataAnchor = '\targs := pflag.Args()';
+if (!main.includes(metadataAnchor)) throw new Error('Upstream metadata command hook changed');
+main = main.replace(metadataAnchor, metadataAnchor + '\n\tif metadataOnly { if err := outputMetadataOnly(args, token); err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }; return }');
+for (const name of ['metadata_only.go', 'metadata_only_test.go']) fs.copyFileSync(path.join(root, 'scripts/downloader-patches', name), path.join(cache, name));
 for (const name of ['track_events.go', 'track_events_test.go']) fs.copyFileSync(path.join(root, 'scripts/downloader-patches', name), path.join(cache, name));
 // Keep all media editing off network shares and isolate each track's tag temps.
 main = main.replace('\t"main/utils/task"', '\t"main/utils/task"\n\t"main/utils/stagedoutput"\n\t"main/utils/mediaprep"');
@@ -163,7 +168,7 @@ run(go, ['fmt', './utils/runv4', './utils/stagedoutput', './utils/lyrics', './ut
 run(go, ['fmt', '.'], { cwd: cache });
 // Includes real Temari decryption golden vectors and the HTTP client contract.
 run(go, ['test', './utils/wrapperlite', './utils/runv4', './utils/stagedoutput', './utils/lyrics', './utils/mediaprep', './utils/motionartwork'], { cwd: cache });
-const entryTests = ['main.go', 'track_events.go', 'track_events_test.go'];
+const entryTests = ['main.go', 'track_events.go', 'track_events_test.go', 'metadata_only.go', 'metadata_only_test.go'];
 if (process.env.AM_TEST_MP4BOX) entryTests.push('tagging_integration_test.go');
 run(go, ['test', '-count=1', ...(process.env.AM_TEST_MP4BOX ? ['-tags=stagingintegration'] : []), ...entryTests], { cwd: cache });
 fs.mkdirSync(output, { recursive: true });

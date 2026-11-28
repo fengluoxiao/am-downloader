@@ -26,6 +26,8 @@
     "test:paths": "node --test tests/config-paths.test.cjs",
     "test:animated": "node --test tests/animated-video.test.cjs",
     "test:animated:electron": "node tests/animated-video-electron.cjs",
+    "test:metadata": "node --test tests/metadata-refresh.test.cjs",
+    "test:metadata:electron": "node tests/metadata-refresh-electron.cjs",
     "test:search": "node --test tests/search-stream.test.cjs",
     "test:search:electron": "node tests/search-stream-electron.cjs",
     "test:paths:electron": "node tests/config-paths-electron.cjs",

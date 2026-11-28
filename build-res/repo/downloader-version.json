@@ -10,7 +10,7 @@
   "hashes": {
     "libtemari.so": "a178ec0459038a4ff5fba2a33cabf315a71bf42c2eacca2657ee0c73f52e46f7",
     "temari.dll": "c151f1ac48749b5d549add69eb6a0ebd93fe2fb268ef0375a260f55fc0ff4057",
-    "apple-music-dl": "7b89a0283a4f805383d487c0ab1e736ba31fb391de53acd4af0c3fff5db9ae0b",
-    "apple-music-dl.exe": "3bc692dc3a8ed09b78af7710172594aaf06dd37cebdc7d24a04bfa89d9f606c9"
+    "apple-music-dl": "1a465e364c3bf6418cc7dfb399f92593eb100c9a384d3078422c4855bd9f0cbb",
+    "apple-music-dl.exe": "0ffaeabb4cc3884b8100a0b25cdda72efe096e0df8c6046c0cc057fd03c3c450"
   }
 }

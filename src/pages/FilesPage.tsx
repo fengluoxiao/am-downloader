@@ -11,6 +11,8 @@ import Select from '../ui/Select';
 import Surface from '../ui/Surface';
 import TextInput from '../ui/TextInput';
 import { joinPath, relativeParts } from '../file-path';
+import { useTasks } from '../store';
+import MetadataRefreshDialog from '../components/MetadataRefreshDialog';
 
 function humanSize(n: number | null) {
   if (n == null) return '-';
@@ -24,7 +26,15 @@ function pathParts(root: FileRoot | null, current: string) {
   return root ? relativeParts(root.path, current) : [];
 }
 
+function sameFilePath(a: string, b: string) {
+  const normalize = (p: string) => p.replace(/\\/g, '/');
+  const left = normalize(a), right = normalize(b);
+  return /^[a-z]:/i.test(left) || left.startsWith('//') ? left.toLowerCase() === right.toLowerCase() : left === right;
+}
+
 export default function FilesPage() {
+  const { downloadedItems } = useTasks();
+  const [metadataTarget, setMetadataTarget] = useState<FileEntry | null>(null);
   const [listing, setListing] = useState<DirectoryListing | null>(null);
   const [loading, setLoading] = useState(false);
   const [kw, setKw] = useState('');
@@ -108,7 +118,7 @@ export default function FilesPage() {
     event.preventDefault();
     event.stopPropagation();
     if (!selectedSet.has(entry.path)) setSelectedPaths([entry.path]);
-    setMenu({ entry, x: Math.min(event.clientX, window.innerWidth - 168), y: Math.min(event.clientY, window.innerHeight - 236) });
+    setMenu({ entry, x: Math.max(0, Math.min(event.clientX, window.innerWidth - 236)), y: Math.max(0, Math.min(event.clientY, window.innerHeight - 280)) });
   };
   const menuEntries = () => !menu ? [] : selectedSet.has(menu.entry.path) && selectedEntries.length > 0 ? selectedEntries : [menu.entry];
 
@@ -247,6 +257,7 @@ export default function FilesPage() {
         <div className="am-file-menu" style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
           {menuEntries().length === 1 && <><button type="button" onClick={() => { setMenu(null); openEntry(menu.entry); }}>{menu.entry.type === 'folder' ? '打开文件夹' : menu.entry.playable ? '播放' : '打开'}</button><button type="button" onClick={() => { setMenu(null); window.api.revealFile(menu.entry.path); }}>显示位置</button><div className="am-file-menu-separator" /></>}
           {menuEntries().length > 1 && <div className="am-file-menu-title">已选中 {menuEntries().length} 项</div>}
+          {menuEntries().length === 1 && menu.entry.type === 'file' && ['.m4a', '.mp4', '.m4b', '.flac', '.mp3'].includes(menu.entry.ext.toLowerCase()) && <button type="button" onClick={() => { setMetadataTarget(menu.entry); setMenu(null); }}>重新获取并写入元数据</button>}
           <button type="button" onClick={() => copyEntries(menuEntries())}>{menuEntries().length > 1 ? '复制选中项到...' : '复制到...'}</button>
           <button type="button" onClick={() => moveEntries(menuEntries())}>{menuEntries().length > 1 ? '移动选中项到...' : '移动到...'}</button>
           <div className="am-file-menu-separator" />
@@ -254,6 +265,7 @@ export default function FilesPage() {
         </div>
       )}
 
+      {metadataTarget && <MetadataRefreshDialog key={metadataTarget.path} entry={metadataTarget} sourceUrl={downloadedItems.find((item) => item.song && item.files?.some((file) => sameFilePath(file, metadataTarget.path)))?.url || ''} onClose={() => setMetadataTarget(null)} onDone={(warnings) => { setMetadataTarget(null); setThumbs({}); void load(listing?.path); showNotice(warnings.length ? 'warning' : 'success', warnings.length ? `基础元数据已更新。${warnings.join('；')}` : '元数据已重新获取并写入，音频数据校验通过。'); }} />}
       <Dialog open={!!deleteTargets} title={deleteTargets && (deleteTargets.length > 1 ? `删除选中的 ${deleteTargets.length} 项？` : `删除「${deleteTargets[0].name}」？`)} onClose={() => setDeleteTargets(null)} footer={<><Button onClick={() => setDeleteTargets(null)}>取消</Button><Button variant="danger" onClick={confirmDelete}>删除</Button></>}>
         会移动到应用内回收站，可以在侧边栏「回收站」恢复。
       </Dialog>

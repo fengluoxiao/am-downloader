@@ -82,6 +82,8 @@ contextBridge.exposeInMainWorld('api', {
   fileRoots: () => ipcRenderer.invoke('files:roots'),
   readDir: (p) => ipcRenderer.invoke('files:readDir', p),
   thumbnail: (p) => ipcRenderer.invoke('files:thumbnail', p),
+  inspectMetadata: (p) => ipcRenderer.invoke('files:metadataInspect', p),
+  refreshMetadata: (p, sourceUrl) => ipcRenderer.invoke('files:metadataRefresh', p, sourceUrl),
   openFile: (p) => ipcRenderer.invoke('files:open', p),
   revealFile: (p) => ipcRenderer.invoke('files:reveal', p),
   deletePath: (p) => ipcRenderer.invoke('files:delete', p),

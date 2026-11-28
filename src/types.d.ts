@@ -183,6 +183,8 @@ declare global {
       fileRoots: () => Promise<FileRoot[]>;
       readDir: (p?: string) => Promise<DirectoryListing>;
       thumbnail: (p: string) => Promise<{ ok: boolean; dataUrl?: string | null; error?: string }>;
+      inspectMetadata: (p: string) => Promise<{ ok: boolean; title?: string; artist?: string; album?: string; sourceUrl?: string; query?: string; error?: string }>;
+      refreshMetadata: (p: string, sourceUrl: string) => Promise<{ ok: boolean; title?: string; warnings?: string[]; sourceUrl?: string; error?: string }>;
       openFile: (p: string) => Promise<void>;
       revealFile: (p: string) => Promise<void>;
       deletePath: (p: string) => Promise<{ ok: boolean; error?: string }>;
