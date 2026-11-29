@@ -916,17 +916,27 @@ ipcMain.handle('files:roots', () => normalizeFileRoots());
 ipcMain.handle('files:metadataInspect', async (_e, file) => {
   try {
     if (!pathInsideRoots(file)) throw new Error('歌曲不在已配置的保存目录中');
-    return { ok: true, ...await metadataRefresh.inspect(file) };
+    const config = readConfigObj().obj;
+    return { ok: true, ...await metadataRefresh.inspect(file, { ffmpeg: config['ffmpeg-path'] || 'ffmpeg', env: mediaToolEnv(REPO_DIR, app.getPath('userData')) }) };
   } catch (error) { return { ok: false, error: error.message }; }
 });
 
-ipcMain.handle('files:metadataRefresh', async (_e, file, sourceUrl) => {
+ipcMain.handle('files:metadataMatch', async (_e, file, sourceUrl) => {
+  try {
+    if (!pathInsideRoots(file)) throw new Error('歌曲不在已配置的保存目录中');
+    const config = readConfigObj().obj;
+    return { ok: true, ...await metadataRefresh.match(file, sourceUrl, { binary: BINARY, repo: REPO_DIR, ffmpeg: config['ffmpeg-path'] || 'ffmpeg', env: mediaToolEnv(REPO_DIR, app.getPath('userData')) }) };
+  } catch (error) { return { ok: false, error: error.message }; }
+});
+
+ipcMain.handle('files:metadataRefresh', async (_e, file, sourceUrl, mode) => {
   try {
     if (!pathInsideRoots(file)) throw new Error('歌曲不在已配置的保存目录中');
     const config = readConfigObj().obj;
     const result = await metadataRefresh.refresh(file, sourceUrl, {
       binary: BINARY, repo: REPO_DIR, ffmpeg: config['ffmpeg-path'] || 'ffmpeg',
       env: mediaToolEnv(REPO_DIR, app.getPath('userData')),
+      mode: mode === 'fill-missing' ? 'fill-missing' : 'replace',
     });
     return { ok: true, ...result };
   } catch (error) { return { ok: false, error: error.message }; }

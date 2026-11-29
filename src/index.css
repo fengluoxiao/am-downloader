@@ -1525,6 +1525,7 @@ body[data-theme='dark'] .ant-menu-item-selected {
 }
 
 .metadata-refresh-form, .metadata-refresh-form label { display: grid; gap: 10px; }
+.metadata-refresh-form { color: var(--am-text-strong); }
 .metadata-refresh-form p { margin: 0; line-height: 1.65; }
 .metadata-refresh-search { display: flex; gap: 8px; }
 .metadata-refresh-search input { flex: 1; min-width: 0; }

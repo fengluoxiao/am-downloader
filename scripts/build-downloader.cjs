@@ -65,9 +65,11 @@ const jsonFlag = '\tpflag.BoolVar(&print_json, "json", false, "Output JSON summa
 if (!main.includes(jsonFlag)) throw new Error('Upstream JSON flag changed');
 main = main.replace(jsonFlag, jsonFlag + '\n\tpflag.BoolVar(&trackEvents, "track-events", false, "Finalize every song with desktop acknowledgement")');
 main = main.replace(jsonFlag, jsonFlag + '\n\tpflag.BoolVar(&metadataOnly, "metadata-only", false, "Fetch song metadata without downloading audio")');
+main = main.replace(jsonFlag, jsonFlag + '\n\tpflag.BoolVar(&metadataCandidates, "metadata-candidates", false, "List songs at a metadata source URL")');
 const metadataAnchor = '\targs := pflag.Args()';
 if (!main.includes(metadataAnchor)) throw new Error('Upstream metadata command hook changed');
 main = main.replace(metadataAnchor, metadataAnchor + '\n\tif metadataOnly { if err := outputMetadataOnly(args, token); err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }; return }');
+main = main.replace(metadataAnchor, metadataAnchor + '\n\tif metadataCandidates { if err := outputMetadataCandidates(args, token); err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }; return }');
 for (const name of ['metadata_only.go', 'metadata_only_test.go']) fs.copyFileSync(path.join(root, 'scripts/downloader-patches', name), path.join(cache, name));
 for (const name of ['track_events.go', 'track_events_test.go']) fs.copyFileSync(path.join(root, 'scripts/downloader-patches', name), path.join(cache, name));
 // Keep all media editing off network shares and isolate each track's tag temps.

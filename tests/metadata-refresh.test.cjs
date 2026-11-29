@@ -5,7 +5,7 @@ const path = require('node:path');
 const os = require('node:os');
 const http = require('node:http');
 const { spawnSync } = require('node:child_process');
-const { refresh, inspect, movie, ilst, tagKey, tagText, validateUrl } = require('../electron/metadata-refresh.cjs');
+const { refresh, inspect, match, rankCandidates, movie, ilst, tagKey, tagText, validateUrl, validateSourceUrl } = require('../electron/metadata-refresh.cjs');
 const { audioHash, fileHash } = require('../electron/animated-video.cjs');
 const { attachTrack, listArtwork, extractArtwork } = require('../electron/animated-attachments.cjs');
 const ffmpeg = process.env.AM_TEST_FFMPEG || path.join(process.env.APPDATA || '', 'am-atmos-downloader-gui/tools/ffmpeg/ffmpeg.exe');
@@ -114,4 +114,66 @@ test('a locked destination keeps the original and removes the pending replacemen
   } finally { fs.promises.rename = rename; }
   assert.equal(await fileHash(file), before);
   assert.equal(fs.readdirSync(path.dirname(file)).filter((f) => f.endsWith('.part')).length, 0);
+});
+
+test('album candidates use existing metadata, reject conflicts and leave ambiguous editions for selection', () => {
+  const local = { title: '八芒星ダンス', artist: 'Ave Mujica', album: 'Ave Música', isrc: 'JPR123', trackNumber: 10, durationInMillis: 200000 };
+  const good = { id: '1', name: local.title, artistName: local.artist, albumName: local.album, isrc: local.isrc, trackNumber: 10, durationInMillis: 200000, url: 'https://music.apple.com/jp/song/1' };
+  const other = { ...good, id: '2', name: 'Other song', isrc: 'DIFFERENT', url: 'https://music.apple.com/jp/song/2' };
+  assert.equal(rankCandidates(local, [other, good]).suggestedUrl, good.url);
+  assert.equal(rankCandidates(local, [{ ...good, isrc: 'DIFFERENT' }]).suggestedUrl, '');
+  assert.equal(rankCandidates(local, [good, { ...good, id: '3', albumName: 'Another edition', url: 'https://music.apple.com/jp/song/3' }]).suggestedUrl, '');
+  assert.equal(rankCandidates({ title: 'missing song' }, [good, other]).suggestedUrl, '');
+  const withoutISRC = { ...local, isrc: '' };
+  assert.equal(rankCandidates(withoutISRC, [other, good]).suggestedUrl, good.url);
+  assert.equal(rankCandidates(withoutISRC, [{ ...good, durationInMillis: 250000 }]).suggestedUrl, '');
+  assert.equal(validateSourceUrl('https://music.apple.com/jp/album/test/123'), 'https://music.apple.com/jp/album/test/123');
+  assert.throws(() => validateSourceUrl('https://evil.example/album/123'));
+});
+
+test('no download history is needed to match a user album URL to embedded tags', async (t) => {
+  const { file } = fixture(t), songUrl = 'https://music.apple.com/cn/song/6816842009';
+  await refresh(file, songUrl, { ...options, fetchMetadata: async () => metadata(songUrl) });
+  const before = await fileHash(file);
+  const result = await match(file, 'https://music.apple.com/jp/album/test/123', { ...options, fetchCandidates: async () => ({ candidates: [
+    { id: 'other', name: 'Other song', artistName: 'Other artist', albumName: 'Other album', isrc: 'OTHER', url: 'https://music.apple.com/jp/song/2' },
+    { id: '6816842009', name: '恢复后的歌曲', artistName: '歌手', albumName: '恢复后的专辑', isrc: 'TEST123', trackNumber: 2, url: 'https://music.apple.com/jp/song/6816842009' },
+  ] }) });
+  assert.equal(result.suggestedUrl, 'https://music.apple.com/jp/song/6816842009');
+  assert.equal(result.local.trackNumber, 2); assert.equal(result.local.isrc, 'TEST123');
+  assert.ok(result.local.durationInMillis > 1900 && result.local.durationInMillis < 2200);
+  assert.equal(await fileHash(file), before, 'matching alone does not write to the song');
+});
+
+test('fill missing fields preserves existing tags and audio while adding lyrics, composer and artwork', async (t) => {
+  const { file, dir } = fixture(t), url = 'https://music.apple.com/cn/song/6816842009';
+  const first = metadata(url); first.lyrics = ''; first.song.attributes.composerName = '';
+  await refresh(file, url, { ...options, fetchMetadata: async () => first });
+  const before = await audioHash(file, options);
+  const cover = path.join(dir, 'cover.jpg'); command(['-f', 'lavfi', '-i', 'color=c=red:s=32x32', '-frames:v', '1', cover]);
+  let requests = 0;
+  const server = http.createServer((_q, r) => { requests++; r.end(fs.readFileSync(cover)); });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve)); t.after(() => server.close());
+  const fresh = metadata(url, `http://127.0.0.1:${server.address().port}/cover`); fresh.song.attributes.name = '不要覆盖现有歌名'; fresh.album.attributes.name = '不要覆盖现有专辑';
+  await refresh(file, url, { ...options, mode: 'fill-missing', fetchMetadata: async () => fresh });
+  let tags = new Map(ilst((await movie(file)).moov).map((b) => [tagKey(b), b]));
+  assert.equal(tagText(tags.get('©nam')), first.song.attributes.name); assert.equal(tagText(tags.get('©alb')), first.album.attributes.name);
+  assert.equal(tagText(tags.get('©lyr')), fresh.lyrics); assert.equal(tagText(tags.get('©wrt')), fresh.song.attributes.composerName); assert.ok(tags.has('covr'));
+  assert.equal(await audioHash(file, options), before);
+  const previousLyrics = tagText(tags.get('©lyr')); fresh.lyrics = '不要覆盖已有歌词';
+  await refresh(file, url, { ...options, mode: 'fill-missing', fetchMetadata: async () => fresh });
+  tags = new Map(ilst((await movie(file)).moov).map((b) => [tagKey(b), b]));
+  assert.equal(tagText(tags.get('©lyr')), previousLyrics); assert.equal(requests, 1, 'existing artwork is retained without another cover request');
+});
+
+test('FLAC and MP3 inspect existing metadata for matching and only fill absent values', async (t) => {
+  for (const [ext, codec] of [['.flac', 'flac'], ['.mp3', 'libmp3lame']]) await t.test(ext, async (t) => {
+    const { file } = fixture(t, ext, codec), url = 'https://music.apple.com/cn/song/6816842009';
+    const first = metadata(url); first.lyrics = '';
+    await refresh(file, url, { ...options, fetchMetadata: async () => first });
+    const before = await audioHash(file, options), fresh = metadata(url); fresh.song.attributes.name = '不同歌名';
+    await refresh(file, url, { ...options, mode: 'fill-missing', fetchMetadata: async () => fresh });
+    const info = await inspect(file, options); assert.equal(info.title, first.song.attributes.name); assert.equal(info.isrc, 'TEST123'); assert.equal(info.trackNumber, 2); assert.ok(info.durationInMillis > 1900);
+    assert.equal(await audioHash(file, options), before);
+  });
 });

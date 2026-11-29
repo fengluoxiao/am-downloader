@@ -42,6 +42,17 @@ export interface FileRoot {
   path: string;
 }
 
+export interface MetadataInfo {
+  title?: string; artist?: string; album?: string; sourceUrl?: string; query?: string;
+  isrc?: string; trackNumber?: number; discNumber?: number; durationInMillis?: number;
+}
+
+export interface MetadataCandidate {
+  id: string; name: string; artistName: string; albumName: string; url: string;
+  isrc?: string; trackNumber?: number; discNumber?: number; durationInMillis?: number;
+  reasons: string[]; conflicts: string[]; strongMatch: boolean; score: number;
+}
+
 export interface FileEntry {
   name: string;
   path: string;
@@ -183,8 +194,9 @@ declare global {
       fileRoots: () => Promise<FileRoot[]>;
       readDir: (p?: string) => Promise<DirectoryListing>;
       thumbnail: (p: string) => Promise<{ ok: boolean; dataUrl?: string | null; error?: string }>;
-      inspectMetadata: (p: string) => Promise<{ ok: boolean; title?: string; artist?: string; album?: string; sourceUrl?: string; query?: string; error?: string }>;
-      refreshMetadata: (p: string, sourceUrl: string) => Promise<{ ok: boolean; title?: string; warnings?: string[]; sourceUrl?: string; error?: string }>;
+      inspectMetadata: (p: string) => Promise<MetadataInfo & { ok: boolean; error?: string }>;
+      matchMetadata: (p: string, sourceUrl: string) => Promise<{ ok: boolean; local?: MetadataInfo; candidates?: MetadataCandidate[]; suggestedUrl?: string; error?: string }>;
+      refreshMetadata: (p: string, sourceUrl: string, mode?: 'replace' | 'fill-missing') => Promise<{ ok: boolean; title?: string; warnings?: string[]; sourceUrl?: string; error?: string }>;
       openFile: (p: string) => Promise<void>;
       revealFile: (p: string) => Promise<void>;
       deletePath: (p: string) => Promise<{ ok: boolean; error?: string }>;
